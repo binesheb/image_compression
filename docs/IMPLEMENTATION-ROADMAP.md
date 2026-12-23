@@ -1,6 +1,6 @@
 # image_compression — Implementation Roadmap
 
-**Canonical engineering roadmap** · Review baseline: 2026-12-14 · Status: **NOT ASSESSED**
+**Canonical engineering roadmap** · Review baseline: 2026-12-14 · Status: **IN PROGRESS** (static review; runtime NOT ASSESSED)
 
 - Repository: `binesheb/image_compression`
 - Product scope, lifecycle, users, supported platforms, data classes and constraints: derive from PRD, README, source and deployment evidence. Unknowns remain NOT ASSESSED.
@@ -100,3 +100,51 @@ Define project-appropriate health signals, structured logs, metrics, diagnostics
 ### Release-gate evidence
 
 Record build/test commands and results, SAST/SCA/secret/license outputs, applicable packaging/update integrity checks, SBOM and provenance where feasible, least-privilege CI review, deployment/rollback evidence and recovery evidence where stateful data exists. Apply NIST SSDF SP 800-218 v1.1, CWE classifications, SLSA and OpenSSF Scorecard practices; apply OWASP ASVS 5.0.0 only where web/API components exist, and relevant CIS/vendor guidance for the target platform. Do not claim compliance from this checklist. Status remains NOT ASSESSED until evidence, reviewer and review date are recorded.
+
+
+## Project-specific engineering and security review — 2026-12-23
+
+**Scope:** all five tracked file paths at main tree `bc3d0a22c4a8c11c744fcdf57d2a4019d8e86a12` enumerated; README.md, UPDATE.md, source_code and this roadmap read; Dependabot configuration also read. Static source review only. No Windows compilation, runtime or image testing performed; branch protection, historical secrets, dependency vulnerability state and releases NOT ASSESSED. Review: ChatGPT, 2026-12-23.
+
+### Scope, traceability and architecture
+
+Windows local console prototype; input path → image decode (System.Drawing) → iterative JPEG quality reduction in memory → separately selected output path. Trust boundaries: untrusted input image and paths, image decoder and encoder, local filesystem, user sharing of generated output. README.md and UPDATE.md are lightweight product requirements and maintenance policy; no standalone PRD is necessary at prototype scope. No server, web/API, database, container or telemetry in the reviewed source; ASVS/web-specific controls and infrastructure scans are N/A for this prototype. Windows hardening/vendor guidance applies to local process privileges and file access. Target size is best-effort per README; do not silently change this contract.
+
+| Requirement | Trace | Tasks |
+|---|---|---|
+| IC-R01 | README lines 3, 11–26; JPEG output; preserve input and report target success or best effort | IC-F001, IC-F003 |
+| IC-R02 | README lines 7, 26–28; safe handling of file formats, resource requirements and clear errors | IC-F002, IC-F003 |
+| IC-R03 | UPDATE lines 19–27; reproducible packaged build, pinned dependencies, signed release and manual rollback | IC-F004 |
+| IC-R04 | README line 28; source format metadata may not survive conversion; safe handling of user files | IC-F005 |
+
+Proposed ADRs: local processing only; atomic non-overwriting output creation; bounded decode/encode resources; explicit machine-readable outcome; choose and document a supported Windows target before packaging. Require owner approval for changes to size semantics or replacement of System.Drawing.
+
+### Prioritized canonical issue/remediation tracker
+
+These IDs are implementation tasks mapped to SEC-001, QA-001 and OPS-001; no separate tracker created. Owner unknown/unassigned. All findings are static analysis; confidence stated per row. No fixes or tests claimed.
+
+| ID / severity / confidence / controls | Evidence, impact and affected assets | Specific solution / dependency | Status and testable acceptance | Verification / reviewer-date / residual risk |
+|---|---|---|---|---|
+| IC-F001 / Medium / high / CWE-367; SSDF PW.5, PW.8 | source_code L148–169 checks output path and existing file, but L117–122 uses File.WriteAllBytes later. A file appearing between check and write can be overwritten; failed writes can leave partial output. Contradicts non-overwrite intent at L156–159; affects user images/files. | P1: create output using atomic no-overwrite semantics (FileMode.CreateNew or staged exclusive no-replace publication); prevent same-file/alias overwrite via exclusive creation, dispose streams, clean only output owned by this run on failures, do not delete pre-existing files. Dependency: IC-F004 test harness. | OPEN; race test creates destination after preliminary validation; it must remain byte-identical. Existing output, source path/alias, denied write, missing parent and interrupted write preserve originals; successful JPEG is valid. | Static only; ChatGPT 2026-12-23; unusual filesystem semantics and interruption behavior need platform tests. |
+| IC-F002 / Medium / high / CWE-400; SSDF PW.1, PW.5, PW.8 | source_code L55 decodes arbitrary input with Bitmap without explicit input byte/pixel limits; L68–103 allocates in memory and repeatedly saves, including ToArray copies. Local large/corrupt image can exhaust resources or delay completion; affects process/host availability. | P1: define conservative configurable byte/pixel/dimension limits; validate headers before full decode using supported safe decoder path, cap encode attempts and memory/time, dispose all resources, gracefully handle malformed/huge inputs. Review decoder support and security updates. Dependency: IC-F004. | OPEN; oversized and malformed fixtures rejected with bounded memory/time, no output created on input failure; normal images produce correct JPEG; measure runtime and peak memory on supported Windows. | Static only; ChatGPT 2026-12-23; decoder defects and resource limits vary by host. |
+| IC-F003 / Medium / high / CWE-391; SSDF PW.5, PW.8 | source_code L9 declares void Main; L24–48, L57–65 and L78–89 return on failure without explicit nonzero exit; encoding at L74, L100 and GetEncoderInfo L184–195 are outside error handling. L87, L107, L111 floor KB via integer division. Automation cannot distinguish failure or best-effort oversize reliably; apparent displayed size can be misleading. | P1: return explicit documented exit/status codes for success, target-not-met, invalid input, decoder/encoder/output failure; report exact bytes and precise KB; preserve current best-effort behavior unless owner approves strict mode; handle expected exceptions without exposing sensitive paths. Dependency: IC-F004; align with IC-F001. | OPEN; OS exit-code tests for invalid paths/size, decoder error, output denied, exact target and oversize best effort; exact byte count equals written length; no success status on failed write. | Static only; ChatGPT 2026-12-23; device/codec exceptions and caller contracts require regression test. |
+| IC-F004 / Medium / high / SSDF PO.3, PO.4, PS.2, PW.7, PW.8; SLSA and Scorecard practices | README L7, L27 identifies prototype; tree contains extensionless source_code, but no .csproj/.sln, target/runtime manifest, lock file, automated test suite, workflow, license or release packaging. UPDATE L19–27 promises validated release when packaged. Current source cannot be reproduced by a documented build as checked in. | P0: choose supported Windows .NET target and compatible System.Drawing package/runtime (or approved maintained alternative); make proper project and tests, pinned SDK/dependencies/lock where applicable, minimal read-only Windows CI with pinned actions, static and SCA/secret/license checks, artifact hash/SBOM/signing and provenance when packaged. Explicit license decision. | OPEN; clean Windows checkout restore/build/test with documented commands and exact tool/runtime versions, dependency review, approved licensing, image success/failure fixtures, artifact digest and release/rollback record. | Static only; ChatGPT 2026-12-23; actual dependency vulnerability/licensing assessment waits for manifest, runtime and owner approval. |
+| IC-F005 / Low / medium / SSDF PW.1, PW.8 | README L28 says metadata and transparency may be lost; source_code L55, L74, L100 uses Bitmap/JPEG encoding without explicit metadata policy or tests. Whether identifiers/location metadata survive is unverified; user may assume conversion sanitizes personal images. | P2: document exact supported metadata/orientation/transparency behavior, define explicit metadata preservation/stripping decision, default to privacy-preserving output if approved, no automatic upload, test with synthetic EXIF/GPS and transparency fixtures. Dependency: IC-F004 and owner decision. | OPEN; verify output metadata policy and orientation/color handling with fixtures; README accurately reflects measured behavior and warns against treating untested conversion as sanitization. | Static evidence; no metadata retention assertion; ChatGPT 2026-12-23; format/decoder differences remain. |
+
+References: [NIST SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [CWE-367](https://cwe.mitre.org/data/definitions/367.html), [CWE-400](https://cwe.mitre.org/data/definitions/400.html), [Microsoft FileMode API](https://learn.microsoft.com/dotnet/api/system.io.filemode).
+
+### Release milestones (owners unassigned)
+
+| Phase | Dependency / tasks | Status | Gate |
+|---|---|---|---|
+| P0 reproducibility | IC-F004 | OPEN | Windows SDK/project/test harness and license decision |
+| P1 safe core | IC-F001, IC-F002, IC-F003 after IC-F004 | OPEN | No-overwrite regression, resource bounds, correct exit/size reporting |
+| P2 privacy and packaging | IC-F005 and P1 | OPEN | Verified metadata contract, clean packaged release and dependency review |
+| P3 release qualification | P0–P2 | BLOCKED | Passing Windows regression suite, signed/hash-verified artifacts and documented rollback; no unresolved release-blocking issues |
+
+Operational observability: record exact version, structured outcome/exit code, precise output bytes and user-safe errors; don't log image contents or unnecessary paths. Keep originals, create separate output, and revert to a known-good artifact for rollback. No stateful service/database or deployment network; backup/restore and host infrastructure gates do not apply except preserving input and previous release. All remaining runtime/platform controls and GitHub settings remain NOT ASSESSED. Recheck these five IDs in subsequent cycles; the same rows must be updated with linked implementation evidence and reviewer/date, not duplicated.
+
+
+### Dependency configuration evidence
+
+`.github/dependabot.yml` was retrieved and inspected in this cycle. Its configured ecosystem/directory must be reconciled against the actual .NET project manifest introduced by IC-F004; a Dependabot file by itself is not proof that dependencies are scanned.
