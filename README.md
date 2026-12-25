@@ -8,7 +8,7 @@ This is a small source-level prototype, not a packaged production application. T
 
 ## Usage
 
-On Windows with the .NET 10 SDK installed, from the repository root:
+On Windows with the stable .NET 10 SDK installed (global.json selects the newest installed 10.0 feature band), from the repository root:
 
 ```powershell
 dotnet build ImageCompression.csproj -c Release
