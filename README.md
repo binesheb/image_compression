@@ -8,6 +8,16 @@ This is a small source-level prototype, not a packaged production application. T
 
 ## Usage
 
+On Windows with the .NET 10 SDK installed, from the repository root:
+
+```powershell
+dotnet build ImageCompression.csproj -c Release
+dotnet run --project ImageCompression.csproj -- "C:\images\photo.png"
+dotnet run --project tests/SmokeTests.csproj -c Release
+```
+
+The smoke test generates and cleans up synthetic files; it does not touch your personal images. The Windows Desktop runtime is used for the existing System.Drawing encoder, without a separate NuGet dependency.
+
 Run the program and either provide an input image path as the first argument or enter it when prompted. Then enter the desired maximum size in KB and the output path.
 
 Example:
@@ -18,7 +28,7 @@ Enter the desired file size in KB: 500
 Enter the output file path: C:\\images\\photo-compressed.jpg
 ```
 
-The tool starts at high JPEG quality and progressively lowers quality until the encoded image fits the requested limit or the quality range is exhausted. The source image is not modified.
+The tool starts at high JPEG quality and progressively lowers quality until the encoded image fits the requested limit or the quality range is exhausted. The source image is not modified. Output is staged beside the destination and published only if its name is still unused; do not select an existing file.
 
 ## Limitations
 

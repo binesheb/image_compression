@@ -118,8 +118,35 @@ namespace ImageCompression
         {
             try
             {
-                System.IO.File.WriteAllBytes(outputPath, imageBytes);
-                return true;
+                // Stage complete bytes alongside the destination, then publish without replacement.
+                // An existing destination (including one created since validation) is preserved.
+                string stagedPath = System.IO.Path.Combine(
+                    System.IO.Path.GetDirectoryName(outputPath)!,
+                    ".image-compression-" + Guid.NewGuid().ToString("N") + ".tmp");
+                bool ownsStage = false;
+                try
+                {
+                    using (var staged = new System.IO.FileStream(stagedPath,
+                        System.IO.FileMode.CreateNew, System.IO.FileAccess.Write, System.IO.FileShare.None))
+                    {
+                        ownsStage = true;
+                        staged.Write(imageBytes, 0, imageBytes.Length);
+                        staged.Flush(flushToDisk: true);
+                    }
+
+                    System.IO.File.Move(stagedPath, outputPath, overwrite: false);
+                    ownsStage = false;
+                    return true;
+                }
+                finally
+                {
+                    if (ownsStage)
+                    {
+                        try { System.IO.File.Delete(stagedPath); }
+                        catch (System.IO.IOException) { Console.WriteLine("A temporary output could not be cleaned up."); }
+                        catch (UnauthorizedAccessException) { Console.WriteLine("A temporary output could not be cleaned up."); }
+                    }
+                }
             }
             catch (UnauthorizedAccessException)
             {
@@ -197,7 +224,9 @@ namespace ImageCompression
 
         static Program()
         {
-            Console.Title = "Image Compressor by binesheb";
+            // Console title is decorative; redirected/non-interactive runs must still work.
+            try { Console.Title = "Image Compressor by binesheb"; }
+            catch (System.IO.IOException) { }
         }
     }
 }
