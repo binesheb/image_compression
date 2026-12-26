@@ -89,7 +89,7 @@ namespace ImageCompression
                     return;
                 }
 
-                int compressionLevel = 98;
+                int compressionLevel = 99;
                 while (ms.Length > desiredFileSizeBytes && compressionLevel > 0)
                 {
                     compressionLevel--;
