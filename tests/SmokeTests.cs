@@ -30,27 +30,56 @@ internal static class SmokeTests
             byte[] original = File.ReadAllBytes(source);
             var program = Assembly.Load("ImageCompression").GetType("ImageCompression.Program", true)!;
             var entry = program.Assembly.EntryPoint!;
-            string Run(string target)
+            (int ExitCode, string Message) Run(string target, string size = "500", string? inputPath = null)
             {
                 using var captured = new StringWriter();
-                using var provided = new StringReader("500" + Environment.NewLine + target + Environment.NewLine);
+                using var provided = new StringReader(size + Environment.NewLine + target + Environment.NewLine);
                 Console.SetIn(provided);
                 Console.SetOut(captured);
-                try { entry.Invoke(null, new object[] { new string[] { source } }); }
+                int exitCode;
+                try { exitCode = (int)entry.Invoke(null, new object[] { new string[] { inputPath ?? source } })!; }
                 finally { Console.SetIn(input); Console.SetOut(output); }
-                return captured.ToString();
+                return (exitCode, captured.ToString());
             }
 
-            Require(Run(destination).Contains("Image compression complete"), "CLI did not report success");
+            var success = Run(destination);
+            Require(success.ExitCode == 0 && success.Message.Contains("Image compression complete"), "CLI did not report success");
             Require(File.Exists(destination), "CLI output missing");
             using (var encoded = new Bitmap(destination))
                 Require(encoded.RawFormat.Guid == ImageFormat.Jpeg.Guid, "Output not JPEG");
             byte[] jpeg = File.ReadAllBytes(destination);
             Require(jpeg.Length <= 500 * 1024, "Output exceeds target");
-            Require(Run(destination).Contains("already exists"), "CLI did not reject existing target");
+            Require(success.Message.Contains($"{jpeg.Length} bytes"), "Output size does not match file");
+            var existing = Run(destination);
+            Require(existing.ExitCode == 2 && existing.Message.Contains("already exists"), "CLI did not reject existing target");
             Require(File.ReadAllBytes(destination).SequenceEqual(jpeg), "Existing target overwritten");
-            Require(Run(source).Contains("different from the source"), "CLI did not reject source as output");
+            var same = Run(source);
+            Require(same.ExitCode == 2 && same.Message.Contains("different from the source"), "CLI did not reject source as output");
             Require(File.ReadAllBytes(source).SequenceEqual(original), "Source changed");
+
+            string invalidTarget = Path.Combine(dir, "invalid.jpg");
+            Require(Run(invalidTarget, size: "0").ExitCode == 2, "Invalid size did not fail");
+            Require(Run(invalidTarget, inputPath: Path.Combine(dir, "missing.png")).ExitCode == 2, "Missing input did not fail");
+            string corrupt = Path.Combine(dir, "corrupt.png");
+            File.WriteAllText(corrupt, "not an image");
+            Require(Run(invalidTarget, inputPath: corrupt).ExitCode == 4, "Corrupt input did not fail");
+            Require(!File.Exists(invalidTarget), "Invalid input created output");
+
+            // A large synthetic image cannot fit into 1 KiB at any JPEG quality.
+            string noise = Path.Combine(dir, "noise.png");
+            using (var bitmap = new Bitmap(256, 256))
+            {
+                var random = new Random(123);
+                for (int y = 0; y < bitmap.Height; y++)
+                    for (int x = 0; x < bitmap.Width; x++)
+                        bitmap.SetPixel(x, y, Color.FromArgb(random.Next(256), random.Next(256), random.Next(256)));
+                bitmap.Save(noise, ImageFormat.Png);
+            }
+            string bestEffort = Path.Combine(dir, "best-effort.jpg");
+            var oversize = Run(bestEffort, size: "1", inputPath: noise);
+            Require(oversize.ExitCode == 3 && File.Exists(bestEffort), "Oversize result must preserve best effort and signal exit 3");
+            Require(new FileInfo(bestEffort).Length > 1024, "Best effort fixture unexpectedly fits target");
+            Require(oversize.Message.Contains($"{new FileInfo(bestEffort).Length} bytes"), "Best effort size report is incorrect");
 
             // Deterministically create a destination after preliminary output-path validation.
             string competing = Path.Combine(dir, "competing.jpg");
@@ -63,7 +92,7 @@ internal static class SmokeTests
             Require(!(bool)write.Invoke(null, new[] { parameters[2], jpeg })!, "Publication should reject competing file");
             Require(File.ReadAllBytes(competing).SequenceEqual(competitor), "Concurrent target changed");
             Require(Directory.GetFiles(dir, ".image-compression-*.tmp").Length == 0, "Staged file was left behind");
-            Console.WriteLine("PASS: CLI JPEG success, source and destination preservation, concurrent destination rejection, stage cleanup");
+            Console.WriteLine("PASS: CLI JPEG success, source and destination preservation, concurrent destination rejection, stage cleanup, explicit exit codes and byte counts");
         }
         finally
         {

@@ -6,13 +6,14 @@ namespace ImageCompression
 {
     class Program
     {
-        static void Main(string[] args)
+        // 0: target met; 2: invalid input/path/size; 3: best effort exceeds target;
+        // 4: decoding, encoding or output I/O failed.
+        static int Main(string[] args)
         {
             string sourceImagePath;
 
             if (args.Length > 0)
             {
-                // If a file was dragged and dropped onto the program window, use it as the input file
                 sourceImagePath = args[0];
             }
             else
@@ -24,27 +25,27 @@ namespace ImageCompression
             if (string.IsNullOrWhiteSpace(sourceImagePath))
             {
                 Console.WriteLine("Please provide an input image path.");
-                return;
+                return 2;
             }
 
             if (!System.IO.File.Exists(sourceImagePath))
             {
                 Console.WriteLine("The input image file does not exist.");
-                return;
+                return 2;
             }
 
             Console.Write("Enter the desired file size in KB: ");
             if (!long.TryParse(Console.ReadLine(), out long desiredFileSizeKB) || desiredFileSizeKB <= 0)
             {
                 Console.WriteLine("Please enter a positive whole number of kilobytes.");
-                return;
+                return 2;
             }
 
             const long bytesPerKilobyte = 1024;
             if (desiredFileSizeKB > long.MaxValue / bytesPerKilobyte)
             {
                 Console.WriteLine("The requested file size is too large.");
-                return;
+                return 2;
             }
 
             long desiredFileSizeBytes = desiredFileSizeKB * bytesPerKilobyte;
@@ -57,60 +58,78 @@ namespace ImageCompression
             catch (ArgumentException)
             {
                 Console.WriteLine("The input file is not a supported or valid image.");
-                return;
+                return 4;
             }
             catch (OutOfMemoryException)
             {
                 Console.WriteLine("The input image could not be loaded. It may be corrupt or too large.");
-                return;
+                return 4;
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                Console.WriteLine("The input image could not be decoded.");
+                return 4;
+            }
+            catch (System.IO.IOException)
+            {
+                Console.WriteLine("The input image could not be read.");
+                return 4;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("The input image could not be read because access was denied.");
+                return 4;
             }
 
-            using (sourceImage)
-            using (EncoderParameters encoderParams = new EncoderParameters(1))
-            using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
+            try
             {
-                encoderParams.Param[0] = new EncoderParameter(Encoder.Quality, 99L);
-
-                sourceImage.Save(ms, GetEncoderInfo("image/jpeg"), encoderParams);
-
-                Console.Write("Enter the output file path: ");
-                string outputImagePath = Console.ReadLine();
-                if (!TryGetOutputPath(sourceImagePath, outputImagePath, out string validatedOutputPath))
+                using (sourceImage)
+                using (EncoderParameters encoderParams = new EncoderParameters(1))
+                using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
                 {
-                    return;
-                }
+                    ImageCodecInfo jpegEncoder = GetEncoderInfo("image/jpeg");
+                    encoderParams.Param[0] = new EncoderParameter(Encoder.Quality, 99L);
+                    sourceImage.Save(ms, jpegEncoder, encoderParams);
 
-                if (ms.Length <= desiredFileSizeBytes)
-                {
-                    if (TryWriteOutput(validatedOutputPath, ms.ToArray()))
+                    Console.Write("Enter the output file path: ");
+                    string outputImagePath = Console.ReadLine();
+                    if (!TryGetOutputPath(sourceImagePath, outputImagePath, out string validatedOutputPath))
                     {
-                        Console.WriteLine($"Image compression complete. Output file size: {ms.Length / 1024} KB.");
+                        return 2;
                     }
-                    return;
-                }
 
-                int compressionLevel = 99;
-                while (ms.Length > desiredFileSizeBytes && compressionLevel > 0)
-                {
-                    compressionLevel--;
-                    encoderParams.Param[0].Dispose();
-                    encoderParams.Param[0] = new EncoderParameter(Encoder.Quality, compressionLevel);
-                    ms.SetLength(0);
-                    ms.Position = 0;
-                    sourceImage.Save(ms, GetEncoderInfo("image/jpeg"), encoderParams);
-                }
+                    int compressionLevel = 99;
+                    while (ms.Length > desiredFileSizeBytes && compressionLevel > 0)
+                    {
+                        compressionLevel--;
+                        encoderParams.Param[0].Dispose();
+                        encoderParams.Param[0] = new EncoderParameter(Encoder.Quality, compressionLevel);
+                        ms.SetLength(0);
+                        ms.Position = 0;
+                        sourceImage.Save(ms, jpegEncoder, encoderParams);
+                    }
 
-                if (TryWriteOutput(validatedOutputPath, ms.ToArray()))
-                {
+                    if (!TryWriteOutput(validatedOutputPath, ms.ToArray()))
+                    {
+                        return 4;
+                    }
+
                     if (ms.Length <= desiredFileSizeBytes)
                     {
-                        Console.WriteLine($"Image compression complete. Output file size: {ms.Length / 1024} KB.");
+                        Console.WriteLine($"Image compression complete. Output file size: {ms.Length} bytes ({ms.Length / 1024.0:F2} KB).");
+                        return 0;
                     }
-                    else
-                    {
-                        Console.WriteLine($"Target size could not be reached with the available JPEG quality range. Best available output size: {ms.Length} bytes (target maximum: {desiredFileSizeBytes} bytes).");
-                    }
+
+                    Console.WriteLine($"Target size could not be reached with the available JPEG quality range. Best available output size: {ms.Length} bytes (target maximum: {desiredFileSizeBytes} bytes).");
+                    return 3;
                 }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
+                System.Runtime.InteropServices.ExternalException or OutOfMemoryException or
+                System.IO.IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine("Image compression failed due to an encoder, resource, or file-system error.");
+                return 4;
             }
         }
 

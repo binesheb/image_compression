@@ -30,6 +30,17 @@ Enter the output file path: C:\\images\\photo-compressed.jpg
 
 The tool starts at high JPEG quality and progressively lowers quality until the encoded image fits the requested limit or the quality range is exhausted. The source image is not modified. Output is staged beside the destination and published only if its name is still unused; do not select an existing file.
 
+## Exit codes
+
+| Exit | Meaning |
+|---:|---|
+| 0 | JPEG written and requested maximum met |
+| 2 | Invalid input, requested size or output path |
+| 3 | JPEG written as best effort but exceeds the requested maximum |
+| 4 | Decode, encode or output I/O failure |
+
+Successful and best-effort output report exact bytes; the target uses 1024 bytes per KB. Exit 3 still produces a separate JPEG when possible and never means the requested maximum was met. Existing files are not overwritten.
+
 ## Limitations
 
 - Output is always JPEG, regardless of the source format.
