@@ -108,7 +108,7 @@ namespace ImageCompression
                     }
                     else
                     {
-                        Console.WriteLine($"Target size could not be reached with the available JPEG quality range. Best available output size: {ms.Length / 1024} KB.");
+                        Console.WriteLine($"Target size could not be reached with the available JPEG quality range. Best available output size: {ms.Length} bytes (target maximum: {desiredFileSizeBytes} bytes).");
                     }
                 }
             }
