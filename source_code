@@ -50,6 +50,14 @@ namespace ImageCompression
 
             long desiredFileSizeBytes = desiredFileSizeKB * bytesPerKilobyte;
 
+            // Validate the destination before decoding or encoding potentially large input.
+            Console.Write("Enter the output file path: ");
+            string outputImagePath = Console.ReadLine();
+            if (!TryGetOutputPath(sourceImagePath, outputImagePath, out string validatedOutputPath))
+            {
+                return 2;
+            }
+
             Bitmap sourceImage;
             try
             {
@@ -90,13 +98,6 @@ namespace ImageCompression
                     ImageCodecInfo jpegEncoder = GetEncoderInfo("image/jpeg");
                     encoderParams.Param[0] = new EncoderParameter(Encoder.Quality, 99L);
                     sourceImage.Save(ms, jpegEncoder, encoderParams);
-
-                    Console.Write("Enter the output file path: ");
-                    string outputImagePath = Console.ReadLine();
-                    if (!TryGetOutputPath(sourceImagePath, outputImagePath, out string validatedOutputPath))
-                    {
-                        return 2;
-                    }
 
                     int compressionLevel = 99;
                     while (ms.Length > desiredFileSizeBytes && compressionLevel > 0)
@@ -199,6 +200,12 @@ namespace ImageCompression
                     return false;
                 }
 
+                if (System.IO.Directory.Exists(outputFullPath))
+                {
+                    Console.WriteLine("The output path is an existing directory. Provide a new file path.");
+                    return false;
+                }
+
                 if (System.IO.File.Exists(outputFullPath))
                 {
                     Console.WriteLine("The output file already exists. Choose a different output path to avoid overwriting it.");
@@ -223,6 +230,11 @@ namespace ImageCompression
             catch (NotSupportedException)
             {
                 Console.WriteLine("The output file path is not supported.");
+                return false;
+            }
+            catch (System.IO.PathTooLongException)
+            {
+                Console.WriteLine("The output file path is too long.");
                 return false;
             }
         }

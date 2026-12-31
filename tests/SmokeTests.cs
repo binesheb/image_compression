@@ -64,6 +64,12 @@ internal static class SmokeTests
             File.WriteAllText(corrupt, "not an image");
             Require(Run(invalidTarget, inputPath: corrupt).ExitCode == 4, "Corrupt input did not fail");
             Require(!File.Exists(invalidTarget), "Invalid input created output");
+            // Reject invalid destinations before engaging the decoder, even for corrupt source bytes.
+            var directoryTarget = Run(dir, inputPath: corrupt);
+            Require(directoryTarget.ExitCode == 2 && directoryTarget.Message.Contains("existing directory"), "Directory target was not rejected before decoding");
+            var missingParent = Run(Path.Combine(dir, "missing", "output.jpg"), inputPath: corrupt);
+            Require(missingParent.ExitCode == 2 && missingParent.Message.Contains("directory does not exist"), "Missing parent was not rejected before decoding");
+            Require(Directory.GetFiles(dir, ".image-compression-*.tmp").Length == 0, "Invalid destination staged output");
 
             // A large synthetic image cannot fit into 1 KiB at any JPEG quality.
             string noise = Path.Combine(dir, "noise.png");
