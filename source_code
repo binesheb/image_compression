@@ -110,7 +110,9 @@ namespace ImageCompression
                         sourceImage.Save(ms, jpegEncoder, encoderParams);
                     }
 
-                    if (!TryWriteOutput(validatedOutputPath, ms.ToArray()))
+                    // Reuse the encoded buffer rather than allocating a second full JPEG array.
+                    ms.Position = 0;
+                    if (!TryWriteOutput(validatedOutputPath, ms))
                     {
                         return 4;
                     }
@@ -134,7 +136,7 @@ namespace ImageCompression
             }
         }
 
-        private static bool TryWriteOutput(string outputPath, byte[] imageBytes)
+        private static bool TryWriteOutput(string outputPath, System.IO.Stream imageBytes)
         {
             try
             {
@@ -150,7 +152,7 @@ namespace ImageCompression
                         System.IO.FileMode.CreateNew, System.IO.FileAccess.Write, System.IO.FileShare.None))
                     {
                         ownsStage = true;
-                        staged.Write(imageBytes, 0, imageBytes.Length);
+                        imageBytes.CopyTo(staged);
                         staged.Flush(flushToDisk: true);
                     }
 

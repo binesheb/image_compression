@@ -12,6 +12,16 @@ internal static class SmokeTests
         if (!condition) throw new Exception(message);
     }
 
+    // A deterministic interrupted copy, not a real filesystem outage.
+    private sealed class InterruptedCopyStream : MemoryStream
+    {
+        public override void CopyTo(Stream destination, int bufferSize)
+        {
+            destination.WriteByte(0xAB);
+            throw new IOException("Synthetic interrupted output copy.");
+        }
+    }
+
     static void Main()
     {
         string dir = Path.Combine(Path.GetTempPath(), "image-compression-test-" + Guid.NewGuid().ToString("N"));
@@ -95,10 +105,17 @@ internal static class SmokeTests
             Require((bool)validate.Invoke(null, parameters)!, "Unexpected initial path rejection");
             byte[] competitor = { 1, 2, 3, 4 };
             File.WriteAllBytes(competing, competitor);
-            Require(!(bool)write.Invoke(null, new[] { parameters[2], jpeg })!, "Publication should reject competing file");
+            using (var jpegStream = new MemoryStream(jpeg, writable: false))
+                Require(!(bool)write.Invoke(null, new object[] { parameters[2], jpegStream })!, "Publication should reject competing file");
             Require(File.ReadAllBytes(competing).SequenceEqual(competitor), "Concurrent target changed");
             Require(Directory.GetFiles(dir, ".image-compression-*.tmp").Length == 0, "Staged file was left behind");
-            Console.WriteLine("PASS: CLI JPEG success, source and destination preservation, concurrent destination rejection, stage cleanup, explicit exit codes and byte counts");
+            string interrupted = Path.Combine(dir, "interrupted.jpg");
+            using (var interruptedCopy = new InterruptedCopyStream())
+                Require(!(bool)write.Invoke(null, new object[] { interrupted, interruptedCopy })!, "Interrupted copy should fail");
+            Require(!File.Exists(interrupted), "Partial copy published output");
+            Require(Directory.GetFiles(dir, ".image-compression-*.tmp").Length == 0, "Interrupted copy left temporary output");
+            Require(File.ReadAllBytes(source).SequenceEqual(original), "Interrupted copy changed source");
+            Console.WriteLine("PASS: CLI JPEG success, source and destination preservation, concurrent destination rejection, interrupted copy cleanup, explicit exit codes and byte counts");
         }
         finally
         {
